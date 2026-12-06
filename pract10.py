@@ -62,6 +62,7 @@ traced_model.save("model.pt")
 app = Flask(__name__)
 
 CLASSES = ['cat', 'dog']
+IMAGE_PATH = 'wallpaper.jpg'
 
 transform = T.Compose([
     T.Resize((224, 224)),
@@ -73,20 +74,33 @@ transform = T.Compose([
 ])
 
 
-@app.route('/predict', methods=['POST'])
+def _predict_image(img):
+    """Run inference on a PIL RGB image and return class index."""
+    tensor = transform(img).unsqueeze(0).to(device)
+    with torch.no_grad():
+        out = traced_model(tensor)
+        return torch.argmax(out, dim=1).item()
+
+
+@app.route('/', methods=['GET'])
+@app.route('/predict', methods=['GET', 'POST'])
 def predict():
+    if request.method == 'GET':
+        img = Image.open(IMAGE_PATH).convert('RGB')
+        idx = _predict_image(img)
+        return jsonify({
+            'image': IMAGE_PATH,
+            'class_id': idx,
+            'label': CLASSES[idx]
+        })
+
     if 'file' not in request.files:
         return jsonify({'error': 'No file'}), 400
 
     img = Image.open(
         io.BytesIO(request.files['file'].read())
     ).convert('RGB')
-
-    tensor = transform(img).unsqueeze(0).to(device)
-
-    with torch.no_grad():
-        out = traced_model(tensor)
-        idx = torch.argmax(out, dim=1).item()
+    idx = _predict_image(img)
 
     return jsonify({
         'class_id': idx,
